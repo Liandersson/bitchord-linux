@@ -1,6 +1,6 @@
 import { sleepFadeVolume, sleepTimerOptions } from '@bitchord/shared-kotlin';
 import { create } from 'zustand';
-import { getAudio, onPlaybackTick, onTrackEnded, setPauseAfterTrack, setSleepGain, usePlayer } from '@/state/player';
+import { onPlaybackTick, onTrackEnded, pauseForSleepTimer, setPauseAfterTrack, setSleepGain } from '@/state/player';
 
 /** The presets, the custom picker's 5-minute steps up to 12 hours, and the 30-second fade (SleepTimerSteps.kt). */
 export const SLEEP_TIMER = sleepTimerOptions();
@@ -72,8 +72,7 @@ export function sleepTick(now = performance.now()): void {
   const remaining = deadline - now;
   if (remaining > 0) return setSleepGain(sleepFadeVolume(remaining, SLEEP_TIMER.fadeOutMs, fadeOut));
   // Paused first, then the volume is given back: the other way round, the song would jump back up for a moment.
-  const player = usePlayer.getState();
-  if (player.mixing || getAudio()?.paused === false) player.togglePlay();
+  pauseForSleepTimer();
   cancel();
 }
 

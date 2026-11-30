@@ -24,7 +24,12 @@ export interface OfflineTrack {
 /** Cache Storage needs a secure context (https, or localhost / tauri.localhost). */
 export const offlineSupported = (): boolean => typeof caches !== 'undefined';
 
-const keyOf = (videoId: string) => new URL(`/offline/${encodeURIComponent(videoId)}`, location.origin).href;
+// Cache Storage in Electron accepts HTTPS keys even when the app itself runs on app://.
+// The key is used only to address the local cache; no request goes to this domain.
+const keyOf = (videoId: string) => {
+  const origin = location.protocol === 'app:' ? 'https://bitchord.invalid' : location.origin;
+  return new URL(`/offline/${encodeURIComponent(videoId)}`, origin).href;
+};
 
 function metaOf(response: Response): OfflineTrack | null {
   try {

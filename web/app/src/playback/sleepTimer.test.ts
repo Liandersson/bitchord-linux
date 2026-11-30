@@ -5,16 +5,10 @@ const state = { gain: 1, pauseAfterTrack: false, paused: false, toggles: 0 };
 const ended = new Set<() => void>();
 
 vi.mock('@/state/player', () => ({
-  usePlayer: {
-    getState: () => ({
-      mixing: false,
-      togglePlay: () => {
-        state.toggles++;
-        state.paused = true;
-      },
-    }),
+  pauseForSleepTimer: () => {
+    state.toggles++;
+    state.paused = true;
   },
-  getAudio: () => ({ paused: state.paused }),
   setSleepGain: (gain: number) => void (state.gain = gain),
   setPauseAfterTrack: (on: boolean) => void (state.pauseAfterTrack = on),
   onPlaybackTick: () => () => {},

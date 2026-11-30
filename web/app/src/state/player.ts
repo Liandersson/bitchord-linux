@@ -436,6 +436,8 @@ const intent = () => partyHooks?.onIntent();
 let sleepGain = 1;
 /** "After this song": the queue moves on when it ends, but doesn't play (PlaybackService's afterTrack). */
 let pauseAfterTrack = false;
+/** Prevents an in-flight load or AutoPlay discovery from resuming after the timer expires. */
+let sleepPauseCount = 0;
 
 export function setSleepGain(gain: number): void {
   if (gain === sleepGain) return;
@@ -445,6 +447,14 @@ export function setSleepGain(gain: number): void {
 
 export function setPauseAfterTrack(on: boolean): void {
   pauseAfterTrack = on;
+}
+
+export function pauseForSleepTimer(): void {
+  sleepPauseCount++;
+  if (partyHooks?.onLockedTransport(false)) return;
+  cancelCrossfade();
+  getAudio()?.pause();
+  intent();
 }
 
 const tickListeners = new Set<() => void>();
@@ -807,6 +817,8 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
   if (!entry) return;
   cancelCrossfade();
   const token = ++loadToken;
+  const pauseCount = sleepPauseCount;
+  const shouldPlay = () => autoplay && token === loadToken && pauseCount === sleepPauseCount;
 
   // A file in the Local Music folder plays without YouTube, so without the extension.
   if (!isLocalId(entry.track.videoId) && !extensionReady()) {
@@ -823,14 +835,15 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
   updateMediaSession(usePlayer.getState().nowPlaying);
   try {
     const all = await getDecks();
+    if (token !== loadToken) return;
     const deck = all[active]!;
     all[1 - active]!.engine.stop().catch(() => {});
     deck.gain = 1;
     applyVolumes();
-    const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay });
+    const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay: shouldPlay });
     if (token !== loadToken) return;
     applyTrack(track, entry.track);
-    if (!autoplay) usePlayer.setState({ status: 'paused' });
+    if (!shouldPlay()) usePlayer.setState({ status: 'paused' });
     afterTrackStarted();
     syncAutomix();
   } catch (error) {
@@ -838,10 +851,10 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
     const message = error instanceof Error ? error.message : String(error);
     usePlayer.setState({ status: 'error', error: message });
     // A track the player reached on its own that can't play is skipped, as on the phone.
-    if (auto && planNext(true)) {
+    if (auto && shouldPlay() && planNext(true)) {
       trackLog.w(`skipping: ${message}`, entry.track.videoId);
       setTimeout(() => {
-        if (token === loadToken) void advance(true);
+        if (shouldPlay()) void advance(true);
       }, 1500);
     }
   }
@@ -869,6 +882,8 @@ function planNext(auto: boolean): NextPlan | null {
 
 /** [paused]: the sleep timer's "after this song", which moves on to the next track without playing it. */
 async function advance(auto: boolean, paused = false): Promise<void> {
+  const pauseCount = sleepPauseCount;
+  const shouldPlay = () => !paused && pauseCount === sleepPauseCount;
   let plan = planNext(auto);
   if (!plan && usePlayer.getState().autoplay) {
     await refillAutoplay(true);
@@ -883,12 +898,13 @@ async function advance(auto: boolean, paused = false): Promise<void> {
     const audio = getAudio();
     if (audio) {
       audio.currentTime = 0;
-      if (!paused) void audio.play();
+      if (shouldPlay()) void audio.play();
+      else usePlayer.setState({ status: 'paused' });
     }
     return;
   }
   usePlayer.setState({ queue: plan.queue });
-  await startAt(plan.index, { auto, autoplay: !paused });
+  await startAt(plan.index, { auto, autoplay: shouldPlay() });
 }
 
 /** Once a track is under way: prune hand-queued tracks already played, keep 25 behind it, and top up AutoPlay. */

@@ -33,8 +33,9 @@ const AUTO_START_BPS = 6_000_000;
 const AUTO_MAX_HEIGHT = 1080;
 
 let player: shaka.Player | null = null;
+let playerSetup: Promise<shaka.Player> | null = null;
 let source: { engine: YouTubeEngine; audio: HTMLAudioElement } | null = null;
-/** The video whose manifest is loaded (or loading) in the picture player, and at which quality. */
+/** The video whose manifest is loaded in the picture player, and at which quality. */
 let loaded: string | null = null;
 let loadedQuality: VideoQuality | null = null;
 let generation = 0;
@@ -43,6 +44,11 @@ let listening: HTMLAudioElement | null = null;
 
 async function ensurePlayer(): Promise<shaka.Player> {
   if (player) return player;
+  playerSetup ??= attachPlayer().finally(() => { playerSetup = null; });
+  return playerSetup;
+}
+
+async function attachPlayer(): Promise<shaka.Player> {
   const created = new shaka.Player();
   created.configure({
     manifest: { disableAudio: true, disableText: true, disableThumbnails: true },
@@ -139,12 +145,12 @@ async function refresh(): Promise<void> {
   // Its surface stays on screen through the swap: dropping it would send the
   // full-screen player back to the artwork and in again.
   const resumeAt = wanted!.audio.currentTime;
-  await unload(stream.videoId === loaded);
-  loaded = stream.videoId;
-  loadedQuality = quality;
+  await unload(stream.videoId === useVideo.getState().videoId);
+  if (run !== generation) return;
   const video = getVideoElement();
   try {
     const shakaPlayer = await ensurePlayer();
+    if (run !== generation) return;
     configureQuality(shakaPlayer, quality);
     await shakaPlayer.load(`data:application/dash+xml;base64,${btoa(stream.manifest)}`, resumeAt, 'application/dash+xml');
     if (run !== generation) return;
@@ -152,6 +158,8 @@ async function refresh(): Promise<void> {
       await new Promise<void>((resolve) => video.addEventListener('loadeddata', () => resolve(), { once: true }));
     }
     if (run !== generation) return;
+    loaded = stream.videoId;
+    loadedQuality = quality;
     const active = shakaPlayer.getVariantTracks().find((t) => t.active);
     trackLog.i(`video: ${active?.height ?? '?'}p ${active?.videoCodec ?? ''} (${quality === 'auto' ? 'auto' : qualityLabel(quality)})`, stream.videoId);
     useVideo.setState({ videoId: stream.videoId, aspect: stream.aspect, heights: stream.heights, activeHeight: active?.height ?? null });

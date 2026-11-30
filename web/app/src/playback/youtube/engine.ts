@@ -173,8 +173,9 @@ export class YouTubeEngine {
    * actually flowing; rejects with [UnplayableError] for a settled "no",
    * [SupersededError] if another load replaced this one.
    */
-  async load(videoId: string, { startSec = 0, autoplay = true } = {}): Promise<LoadedTrack> {
+  async load(videoId: string, { startSec = 0, autoplay = true }: { startSec?: number; autoplay?: boolean | (() => boolean) } = {}): Promise<LoadedTrack> {
     const generation = ++this.generation;
+    const shouldPlay = typeof autoplay === 'function' ? autoplay : () => autoplay;
     this.loading = true;
     const started = performance.now();
     trackLog.i(`loading at ${startSec.toFixed(1)}s`, videoId);
@@ -186,7 +187,7 @@ export class YouTubeEngine {
         ? await import('@/data/local/library').then((m) => m.localCopy(videoId))
         : await offlineCopy(videoId).catch(() => null);
       this.checkCurrent(generation);
-      if (offline) return await this.startOffline(player, offline, startSec, autoplay, generation);
+      if (offline) return await this.startOffline(player, offline, startSec, shouldPlay, generation);
       this.yt ??= await timed('InnerTube session', videoId, getInnertube);
       void botguard.init().catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));
 
@@ -236,7 +237,7 @@ export class YouTubeEngine {
         }
         this.checkCurrent(generation);
         try {
-          const track = await this.startStream(player, resolved, startSec, autoplay, generation);
+          const track = await this.startStream(player, resolved, startSec, shouldPlay, generation);
           trackLog.i(
             `playing via ${track.client}, ${track.format}, first audio after ${Math.round(performance.now() - started)}ms`,
             videoId,
@@ -273,7 +274,7 @@ export class YouTubeEngine {
     player: shaka.Player,
     resolved: ResolvedPlayer,
     startSec: number,
-    autoplay: boolean,
+    shouldPlay: () => boolean,
     generation: number,
   ): Promise<LoadedTrack> {
     const { videoId, client, info, signed } = resolved;
@@ -297,8 +298,9 @@ export class YouTubeEngine {
     const format = `${selected.label} ${mode}`;
     if (direct) this.direct = resolved;
 
-    if (autoplay) {
+    if (shouldPlay()) {
       await this.audio.play().catch((error: unknown) => {
+        if (!shouldPlay()) return;
         // Autoplay without a gesture is refused; the track is loaded and the
         // play button will start it.
         if (error instanceof DOMException && error.name === 'NotAllowedError') {
@@ -333,7 +335,7 @@ export class YouTubeEngine {
     player: shaka.Player,
     { track, blob }: { track: OfflineTrack; blob: Blob },
     startSec: number,
-    autoplay: boolean,
+    shouldPlay: () => boolean,
     generation: number,
   ): Promise<LoadedTrack> {
     await player.unload();
@@ -346,8 +348,9 @@ export class YouTubeEngine {
     this.offlineUrl = url;
     await timed('offline load', track.videoId, () => player.load(url, startSec, track.mimeType));
     this.checkCurrent(generation);
-    if (autoplay) {
+    if (shouldPlay()) {
       await this.audio.play().catch((error: unknown) => {
+        if (!shouldPlay()) return;
         if (!(error instanceof DOMException && error.name === 'NotAllowedError')) throw error;
       });
     }
