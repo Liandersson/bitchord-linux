@@ -1,5 +1,6 @@
 out/
 renderer/
 release/
+release-optimized/
 # The repo ignores build/ (Gradle); here it holds the app icon.
 !build/
