@@ -1,0 +1,51 @@
+name: Windows Portable
+
+# Portátil Windows x64 do BitChord Desktop, a partir do mesmo código do
+# port Linux 1.10.1. Gera apenas um ZIP: sem instalador e sem assinatura.
+# Disparo manual: Actions → Windows Portable → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    name: Windows x64 · ZIP portátil
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: web
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: web/package.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+
+      - name: Compilar site e aplicativo
+        run: pnpm --filter @bitchord/desktop build:app
+        env:
+          VITE_PARTY_SERVER_URL: ${{ vars.VITE_PARTY_SERVER_URL }}
+
+      - name: Empacotar ZIP portátil
+        working-directory: web/desktop
+        run: pnpm exec electron-builder --win zip --x64 --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BitChord-Windows-portable
+          path: web/desktop/release/*.zip
+          if-no-files-found: error

@@ -154,3 +154,10 @@ BitChord is an independent, community-driven third-party audio player and client
 This project is licensed under the **GNU General Public License v3.0 (GPLv3)**. See the [LICENSE](LICENSE) file for details.
 
 </div>
+
+---
+
+## Ports não oficiais deste fork
+
+- [Linux x86-64](LINUX-BUILD.md) — AppImage, .deb e tarball otimizado.
+- [Windows 11 x64](WINDOWS-BUILD.md) — ZIP portátil (sem instalação).
